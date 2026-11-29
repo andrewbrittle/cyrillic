@@ -245,7 +245,7 @@ function getThemePool(themeKey) {
         })
         .map(({ item, groupIndex }) => Object.assign({ dividerGroup: groupIndex }, item));
     }
-    return sortItemsAlphabetically(items);
+    return theme.pairOpposites ? pairOpposites(sortItemsAlphabetically(items)) : sortItemsAlphabetically(items);
   }
 
   if (theme.noSort) {
@@ -286,6 +286,60 @@ function getThemePool(themeKey) {
 // hand in the data - cheap at this scale, and removes the maintenance chore
 // of manually re-alphabetizing VOCAB every time a word gets added or edited
 // (which is how lists used to end up out of order).
+// OPPOSITES (29 Nov 2026, Andrew: big / small, new / old... the pairs make
+// the words easier to remember). A word can name its opposite: opp is the
+// opposite's word ('ちいさい'), word|meaning where the word alone is
+// ambiguous ('あつい|hot (weather)' - two あつい), or a list where there are
+// two (たかい: やすい and ひくい).
+function oppRefs(item) { return item && item.opp ? (Array.isArray(item.opp) ? item.opp : [item.opp]) : []; }
+// The word an opp reference names, from every list (shown or not).
+function findVocabWord(ref) {
+  const [w, en] = String(ref).split('|');
+  for (const k of Object.keys(VOCAB)) {
+    const hit = (VOCAB[k].items || []).find(i => i.jp === w && (!en || i.en === en));
+    if (hit) return hit;
+  }
+  return null;
+}
+// A list with pairOpposites set shows each pair side by side, the pairs in
+// the order the words were added (lesson order: いい before わるい, おおきい
+// before ちいさい), a word's opposite(s) straight after it - and their
+// opposites too, so たかい brings やすい and ひくい - then the words with no
+// opposite in the list, alphabetically as before.
+function pairOpposites(items) {
+  // Ties (a batch added the same day) keep the order they're written in.
+  const dataOrder = new Map();
+  Object.keys(VOCAB).forEach(k => (VOCAB[k].items || []).forEach(i => { if (!dataOrder.has(i.jp + '|' + i.en)) dataOrder.set(i.jp + '|' + i.en, dataOrder.size); }));
+  const pos = i => { const n = dataOrder.get(i.jp + '|' + i.en); return n === undefined ? 1e9 : n; };
+  const byAdded = items.slice()
+    .sort((a, b) => (a.dateAdded || '').localeCompare(b.dateAdded || '') || pos(a) - pos(b));
+  const find = ref => { const [w, en] = String(ref).split('|'); return items.find(i => i.jp === w && (!en || i.en === en)); };
+  const mates = item => {
+    const out = oppRefs(item).map(find).filter(Boolean);
+    items.forEach(o => { if (o !== item && oppRefs(o).some(r => find(r) === item) && !out.includes(o)) out.push(o); });
+    return out;
+  };
+  const placed = new Set(), paired = [];
+  byAdded.forEach(item => {
+    if (placed.has(item) || !mates(item).length) return;
+    const queue = [item];
+    while (queue.length) {
+      const w = queue.shift();
+      if (placed.has(w)) continue;
+      placed.add(w); paired.push(w);
+      mates(w).forEach(m => { if (!placed.has(m)) queue.push(m); });
+    }
+  });
+  return paired.concat(items.filter(i => !placed.has(i)));
+}
+// The note under an answer: "Opposite: ちいさい (small)".
+function oppositeNote(q) {
+  const refs = q && q.opp ? (Array.isArray(q.opp) ? q.opp : [q.opp]) : [];
+  if (!refs.length) return '';
+  const words = refs.map(r => { const w = findVocabWord(r); const jp = String(r).split('|')[0]; return w ? `${jp} (${w.en})` : jp; });
+  return tx('drill.opposite', { w: words.join(', ') });
+}
+
 function sortItemsAlphabetically(items) {
   return items
     .map((item, idx) => ({ item, idx }))
@@ -342,7 +396,8 @@ function resolveVocabCategory(key) {
         });
       });
       if (cat.ordinalOrder) return Object.assign({}, cat, { items });
-      return Object.assign({}, cat, { items: sortItemsAlphabetically(items) });
+      const sorted = sortItemsAlphabetically(items);
+      return Object.assign({}, cat, { items: cat.pairOpposites ? pairOpposites(sorted) : sorted });
     }
     // includeItems lets a category display a word it doesn't actually store -
     // the word stays a single entry, kept in whichever category is its real
@@ -376,7 +431,8 @@ function resolveVocabCategory(key) {
     // care about display order, but do care that dateAdded/source stay in
     // their original entry order.
     if (cat.ordinalOrder) return cat;
-    return Object.assign({}, cat, { items: sortItemsAlphabetically(cat.items) });
+    const sorted = sortItemsAlphabetically(cat.items);
+    return Object.assign({}, cat, { items: cat.pairOpposites ? pairOpposites(sorted) : sorted });
   }
   if (key === VOCAB_SEARCH_KEY) {
     // Not a real category or a theme - a one-off pool built fresh by
@@ -1492,6 +1548,7 @@ function showScreen(id) {
   // Japanese: stop the sentence-order playback, turn sideways).
   if (APP.beforeShowScreen) APP.beforeShowScreen(id);
   if (typeof tpClose === 'function') tpClose();   // Play through (core/playthrough.js)
+  if (id === 'results' && typeof progressNote === 'function') progressNote();   // core/progress.js
   if (id === 'match-settings' || (APP.screens[id] && APP.screens[id].vocabRoot)) lastVocabRoot = id;
   navRecord(id);
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('visible'));
@@ -2128,6 +2185,10 @@ function backupFileData() {
   // And the scores shared with another app (Japanese: the kanji, shared with
   // Kanji Cards), so one backup holds everything this app drills.
   if (LINKED_SCORES) parts.__linked = linkedScores;
+  // And the daily progress notes, where the app keeps them (core/progress.js).
+  if (typeof progressBackupData === 'function') parts.__progress = progressBackupData();
+  // And any extra stores the app carries (APP.backupExtra - Japanese: Kanji Strokes).
+  if (APP.backupExtra && APP.backupExtra.length) parts.__extra = backupExtraData();
   return JSON.stringify(Object.assign({}, kanaScores, parts));
 }
 // Dated to the minute, so several backups in a day (testing on the laptop
@@ -2172,16 +2233,70 @@ async function shareScoresBackup() {
   }
 }
 
-function triggerRestoreFilePicker() {
+// RESTORE (29 Nov 2026: merging by default). Two ways in:
+//   Restore from backup - MERGES: for every score the newer of the two is
+//     kept (each records when it was last practised), so restoring one
+//     device's backup onto another never loses what was done on this one
+//     since. Andrew uses the iPad for some things and the phone for others,
+//     and wants one definitive backup per language, not "keep one or the
+//     other".
+//   Replace from backup - the old plain overwrite, for a true fresh start
+//     (going back to an earlier state on purpose).
+// The builder's part scores keep the record with more answers; progress
+// notes add the days this device doesn't have; extra stores (APP.backupExtra,
+// below) follow their own rule.
+// One Restore button (30 Nov 2026, the Settings tidy-up): the file is
+// picked first, then a small choice - Merge (keep the newer of each score),
+// Replace everything, or Cancel. triggerRestoreFilePicker('merge' /
+// 'replace') still skips the choice.
+let restoreMode = null;
+function triggerRestoreFilePicker(mode) {
+  restoreMode = mode === 'replace' || mode === 'merge' ? mode : null;
   const input = document.getElementById('restore-file-input');
   if (input) input.click();
 }
 
-// Deliberately a plain overwrite, not a merge - restoring is a rare,
-// explicit "I need my old data back" action (new device, cleared storage),
-// not routine two-way sync, so there's no real scenario where merging two
-// independently-progressed score sets would even make sense. The confirm()
-// is the same pattern already used for the interrupted-session prompt.
+// The newer of two score entries ({ score, lastSeen }); either may be missing.
+function newerScore(a, b) {
+  if (!a || typeof a !== 'object') return b;
+  if (!b || typeof b !== 'object') return a;
+  return (b.lastSeen || 0) > (a.lastSeen || 0) ? b : a;
+}
+
+// Extra stores an app's backup carries beside its own (Japanese: Kanji
+// Strokes' scores and settings - same site, same browser storage), as
+// APP.backupExtra = [{ key, merge }]: merge 'lastSeen' (an object of
+// { score, lastSeen } entries: newer wins), 'log' (Strokes' attempt logs:
+// the entry with the later last attempt wins), 'keep' (settings: this
+// device's stay on a merge). On a replace each is taken whole.
+function backupExtraData() {
+  const out = {};
+  (APP.backupExtra || []).forEach(x => { try { const v = localStorage.getItem(x.key); if (v !== null) out[x.key] = JSON.parse(v); } catch (e) { /* skip it */ } });
+  return out;
+}
+function restoreExtra(extra, replace) {
+  if (!extra || typeof extra !== 'object') return;
+  (APP.backupExtra || []).forEach(x => {
+    const inc = extra[x.key];
+    if (!inc || typeof inc !== 'object') return;
+    let cur = null;
+    try { cur = JSON.parse(localStorage.getItem(x.key)); } catch (e) { cur = null; }
+    let out = inc;
+    if (!replace && cur && typeof cur === 'object') {
+      if (x.merge === 'keep') out = cur;
+      else {
+        out = Object.assign({}, cur);
+        const last = e => (e && e.log && e.log.length ? e.log[e.log.length - 1].t || 0 : 0);
+        Object.keys(inc).forEach(k => {
+          if (x.merge === 'log') out[k] = !cur[k] || last(inc[k]) > last(cur[k]) ? inc[k] : cur[k];
+          else out[k] = newerScore(cur[k], inc[k]);
+        });
+      }
+    }
+    try { localStorage.setItem(x.key, JSON.stringify(out)); } catch (e) { /* storage full */ }
+  });
+}
+
 function handleRestoreFileSelected(event) {
   const file = event.target.files && event.target.files[0];
   event.target.value = ''; // allow re-selecting the same file next time
@@ -2199,16 +2314,64 @@ function handleRestoreFileSelected(event) {
       showBackupStatus(tx('backup.notValid'), true);
       return;
     }
-    if (!window.confirm(tx('backup.confirmRestore', { name: file.name }))) return;
-    // The builder's part scores (2026-11-08: Portuguese's backups now carry
-    // them too), and an old Japanese backup's production score, now retired.
+    if (restoreMode) {
+      if (window.confirm(tx(restoreMode === 'replace' ? 'backup.confirmRestore' : 'backup.confirmMerge', { name: file.name }))) applyRestore(parsed, restoreMode === 'replace');
+      return;
+    }
+    restoreChoice(file.name, replace => applyRestore(parsed, replace));
+  };
+  reader.onerror = () => showBackupStatus(tx('file.cantRead'), true);
+  reader.readAsText(file);
+}
+
+// The choice after picking a backup: a popup in the page's own popup style
+// (.proverb-overlay / .proverb-card, which every core app styles).
+function restoreChoice(name, done) {
+  let ov = document.getElementById('restore-choice');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'restore-choice';
+    ov.className = 'proverb-overlay';
+    document.body.appendChild(ov);
+  }
+  ov.innerHTML = `<div class="proverb-card restore-choice-card">
+      <div class="group-name">${escapeHtmlText(tx('backup.chooseTitle'))}</div>
+      <div class="group-count restore-choice-file">${escapeHtmlText(name)}</div>
+      <button type="button" class="start-btn" data-c="merge">${escapeHtmlText(tx('backup.chooseMerge'))}</button>
+      <div class="group-count">${escapeHtmlText(tx('backup.chooseMergeNote'))}</div>
+      <button type="button" class="start-btn" data-c="replace">${escapeHtmlText(tx('backup.chooseReplace'))}</button>
+      <div class="group-count">${escapeHtmlText(tx('backup.chooseReplaceNote'))}</div>
+      <button type="button" class="btn-secondary" data-c="cancel">${escapeHtmlText(tx('backup.chooseCancel'))}</button>
+    </div>`;
+  const close = () => ov.classList.remove('show');
+  ov.onclick = e => {
+    const c = e.target.closest && e.target.closest('[data-c]');
+    if (e.target === ov) return close();
+    if (!c) return;
+    close();
+    if (c.dataset.c !== 'cancel') done(c.dataset.c === 'replace');
+  };
+  ov.classList.add('show');
+}
+
+function applyRestore(parsed, replace) {
+  {
+    // The builder's part scores: replaced, or on a merge the record with
+    // more answers behind it (they keep no dates).
     if (typeof sbParts !== 'undefined') {
-      if (parsed.__parts && typeof parsed.__parts === 'object') sbParts = parsed.__parts;
-      if (parsed.__partsR && typeof parsed.__partsR === 'object') sbPartsR = parsed.__partsR;
+      const mergeParts = (cur, inc) => {
+        if (!inc || typeof inc !== 'object') return cur;
+        if (replace) return inc;
+        const out = Object.assign({}, cur);
+        Object.keys(inc).forEach(k => { if (!out[k] || (inc[k] && (inc[k].n || 0) > (out[k].n || 0))) out[k] = inc[k]; });
+        return out;
+      };
+      sbParts = mergeParts(sbParts, parsed.__parts);
+      sbPartsR = mergeParts(sbPartsR, parsed.__partsR);
       sbSaveParts();
     }
-    // Shared scores are merged, not replaced: the other app may have moved
-    // them since the backup, so for each one the more recent wins.
+    // Shared scores (Japanese: the kanji, with Kanji Cards) were always
+    // merged, newest winning - Cards may have moved them since the backup.
     if (LINKED_SCORES && parsed.__linked && typeof parsed.__linked === 'object') {
       Object.keys(parsed.__linked).forEach(k => {
         const b = parsed.__linked[k], cur = linkedScores[k];
@@ -2216,22 +2379,29 @@ function handleRestoreFileSelected(event) {
       });
       saveLinkedScores();
     }
-    delete parsed.__prod; delete parsed.__parts; delete parsed.__partsR; delete parsed.__linked;
+    if (typeof progressRestore === 'function') progressRestore(parsed.__progress);
+    restoreExtra(parsed.__extra, replace);
+    delete parsed.__prod; delete parsed.__parts; delete parsed.__partsR; delete parsed.__linked; delete parsed.__progress; delete parsed.__extra;
     // Same bare-number -> {score,lastSeen} normalisation the app runs on
     // load (see above KANA_SCORE_KEY) - cheap and idempotent, and protects
     // against restoring an old-shape export without duplicating the whole
-    // migration history here too.
+    // migration history here too. (An old bare number counts as practised
+    // long ago, so on a merge it never beats a dated score.)
     Object.keys(parsed).forEach((key) => {
       if (typeof parsed[key] === 'number') {
-        parsed[key] = { score: parsed[key], lastSeen: Date.now() };
+        parsed[key] = { score: parsed[key], lastSeen: replace ? Date.now() : 0 };
       }
     });
-    kanaScores = linkScoreStore(parsed);
+    if (replace) kanaScores = linkScoreStore(parsed);
+    else {
+      Object.keys(parsed).forEach(k => {
+        const won = newerScore(kanaScores[k], parsed[k]);
+        if (won && won !== kanaScores[k]) kanaScores[k] = won;
+      });
+    }
     saveKanaScores();
-    showBackupStatus(tx('backup.restored'), false);
-  };
-  reader.onerror = () => showBackupStatus(tx('file.cantRead'), true);
-  reader.readAsText(file);
+    showBackupStatus(tx(replace ? 'backup.restored' : 'backup.merged'), false);
+  }
 }
 
 function showBackupStatus(text, isError) {

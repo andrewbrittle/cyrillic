@@ -11,6 +11,9 @@ window.APP = {
   screens: {
     script: { root: true, pill: 'nav-script', onShow: () => bgShowPicker() },
     tips: { root: true, pill: 'nav-tips' },
+    // Settings' own pages (30 Nov 2026).
+    'settings-files': { home: 'settings' },
+    'settings-more': { home: 'settings' },
   },
   onStart: [() => bgImportOldScores(), () => showScreen('script')],
   randomDrills: {
