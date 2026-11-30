@@ -245,7 +245,7 @@ function getThemePool(themeKey) {
         })
         .map(({ item, groupIndex }) => Object.assign({ dividerGroup: groupIndex }, item));
     }
-    return theme.pairOpposites ? pairOpposites(sortItemsAlphabetically(items)) : sortItemsAlphabetically(items);
+    return sortItemsAlphabetically(items);
   }
 
   if (theme.noSort) {
@@ -306,7 +306,24 @@ function findVocabWord(ref) {
 // before ちいさい), a word's opposite(s) straight after it - and their
 // opposites too, so たかい brings やすい and ひくい - then the words with no
 // opposite in the list, alphabetically as before.
-function pairOpposites(items) {
+function pairOpposites(items) { return oppositeRows(items).items; }
+
+// ROWS (30 Nov 2026): a list can be laid out in rows of related words - one
+// row per pair of opposites, rather than three to a row with the pairs
+// falling across the row breaks. A list asks for it with rows: '<name>'; a
+// grouper of that name (ROW_GROUPERS here, or the app's APP.rowGroupers)
+// takes the list's sorted words and returns { items, rows, restLabel }:
+// the words in order, the sizes of the leading rows (2 for a pair, 3 for
+// たかい / やすい / ひくい), and a heading for the rest, which follow in the
+// usual grid. Kept general on purpose (Andrew: other natural pairs may come
+// - a noun list with masculine and feminine side by side, say) - but meant
+// for real pairs, not every set of words that happens to come in fours.
+const ROW_GROUPERS = { opposites: items => oppositeRows(items) };
+function rowGroups(name, items) {
+  const g = (APP.rowGroupers && APP.rowGroupers[name]) || ROW_GROUPERS[name];
+  return g ? g(items) : { items, rows: [] };
+}
+function oppositeRows(items) {
   // Ties (a batch added the same day) keep the order they're written in.
   const dataOrder = new Map();
   Object.keys(VOCAB).forEach(k => (VOCAB[k].items || []).forEach(i => { if (!dataOrder.has(i.jp + '|' + i.en)) dataOrder.set(i.jp + '|' + i.en, dataOrder.size); }));
@@ -319,18 +336,19 @@ function pairOpposites(items) {
     items.forEach(o => { if (o !== item && oppRefs(o).some(r => find(r) === item) && !out.includes(o)) out.push(o); });
     return out;
   };
-  const placed = new Set(), paired = [];
+  const placed = new Set(), paired = [], rows = [];
   byAdded.forEach(item => {
     if (placed.has(item) || !mates(item).length) return;
-    const queue = [item];
+    const queue = [item], start = paired.length;
     while (queue.length) {
       const w = queue.shift();
       if (placed.has(w)) continue;
       placed.add(w); paired.push(w);
       mates(w).forEach(m => { if (!placed.has(m)) queue.push(m); });
     }
+    rows.push(paired.length - start);
   });
-  return paired.concat(items.filter(i => !placed.has(i)));
+  return { items: paired.concat(items.filter(i => !placed.has(i))), rows, restLabel: tx('tiles.noOpposite') };
 }
 // The note under an answer: "Opposite: ちいさい (small)".
 function oppositeNote(q) {
@@ -397,7 +415,7 @@ function resolveVocabCategory(key) {
       });
       if (cat.ordinalOrder) return Object.assign({}, cat, { items });
       const sorted = sortItemsAlphabetically(items);
-      return Object.assign({}, cat, { items: cat.pairOpposites ? pairOpposites(sorted) : sorted });
+      return Object.assign({}, cat, cat.rows ? rowGroups(cat.rows, sorted) : { items: sorted });
     }
     // includeItems lets a category display a word it doesn't actually store -
     // the word stays a single entry, kept in whichever category is its real
@@ -432,7 +450,7 @@ function resolveVocabCategory(key) {
     // their original entry order.
     if (cat.ordinalOrder) return cat;
     const sorted = sortItemsAlphabetically(cat.items);
-    return Object.assign({}, cat, { items: cat.pairOpposites ? pairOpposites(sorted) : sorted });
+    return Object.assign({}, cat, cat.rows ? rowGroups(cat.rows, sorted) : { items: sorted });
   }
   if (key === VOCAB_SEARCH_KEY) {
     // Not a real category or a theme - a one-off pool built fresh by
@@ -453,10 +471,13 @@ function resolveVocabCategory(key) {
   }
   const theme = THEMES[key];
   if (!theme) return null;
+  const rowed = theme.rows ? rowGroups(theme.rows, getThemePool(key)) : { items: getThemePool(key) };
   THEME_CACHE[key] = {
     label: theme.label,
     chars: theme.chars || '',
-    items: getThemePool(key),
+    items: rowed.items,
+    rows: rowed.rows,
+    restLabel: rowed.restLabel,
     hasReference: true,
     noMeaningMode: false,
     isTheme: true,
@@ -1221,7 +1242,15 @@ function buildVocabTileGrid(categoryKey) {
   container.innerHTML = ''; // rebuilt each time - this one container is shared across categories
   const grid = document.createElement('div');
   grid.className = 'kanji-tile-grid';
-  const items = resolveVocabCategory(categoryKey).items;
+  const resolved = resolveVocabCategory(categoryKey);
+  const items = resolved.items;
+  // Rows of related words (see ROWS): the first words go into rows of their
+  // own (.tile-row, two or three across), then a heading and the rest as
+  // usual. rowAt[idx] = the row a word starts, rowEnd = where they stop.
+  const rowSizes = resolved.rows || [];
+  const rowAt = {}; let rowEnd = 0;
+  rowSizes.forEach(n => { rowAt[rowEnd] = n; rowEnd += n; });
+  let rowEl = null, rowLeft = 0;
   const selected = vocabTileSelected[categoryKey];
   const randomMode = !!vocabTileRandomMode[categoryKey];
   const speakMode = tileSpeakModeActive(categoryKey);
@@ -1235,7 +1264,12 @@ function buildVocabTileGrid(categoryKey) {
     // a plain divider between sections.
     const groupLabels = (THEMES[categoryKey] && THEMES[categoryKey].groupLabels) || null;
     const newGroup = item.dividerGroup !== undefined && (idx === 0 || item.dividerGroup !== items[idx - 1].dividerGroup);
-    if (newGroup && groupLabels && groupLabels[item.dividerGroup]) {
+    if (rowSizes.length && idx === rowEnd && idx < items.length && resolved.restLabel) {
+      const head = document.createElement('div');
+      head.className = 'tile-group-heading';
+      head.textContent = resolved.restLabel;
+      grid.appendChild(head);
+    } else if (newGroup && groupLabels && groupLabels[item.dividerGroup]) {
       const head = document.createElement('div');
       head.className = 'tile-group-heading' + (idx === 0 ? ' first' : '');
       head.textContent = groupLabels[item.dividerGroup];
@@ -1287,7 +1321,14 @@ function buildVocabTileGrid(categoryKey) {
       tile.onclick = () => { if (Date.now() < tilePeekSuppressClickUntil) return; toggleVocabTile(categoryKey, idx, tile); };
     }
     if (speakMode || !randomMode) attachTilePeek(tile, item);
-    grid.appendChild(tile);
+    if (rowAt[idx]) {
+      rowEl = document.createElement('div');
+      rowEl.className = 'tile-row tile-row-' + rowAt[idx];
+      grid.appendChild(rowEl);
+      rowLeft = rowAt[idx];
+    }
+    if (rowLeft > 0) { rowEl.appendChild(tile); rowLeft--; }
+    else grid.appendChild(tile);
   });
   container.appendChild(grid);
 }
@@ -1737,8 +1778,10 @@ if (SPEECH_SUPPORTED) {
   ['touchend', 'click', 'keydown'].forEach(t =>
     document.addEventListener(t, unlockSpeech, { capture: true, passive: true }));
 }
+let speechEpoch = 0;   // see SAID IN PARTS below
 function cancelSpeechIfBusy() {
   if (!SPEECH_SUPPORTED) return;
+  speechEpoch++;   // a second form waiting in its gap is dropped (speakChain)
   const ss = window.speechSynthesis;
   if (ss.paused) ss.resume();
   if (ss.speaking || ss.pending) ss.cancel();
@@ -1797,11 +1840,37 @@ let speakGeneration = 0;
 // the two, which otherwise ran together like one word).
 function speechText(text) { return LANG.forSpeech ? LANG.forSpeech(text) : text; }
 
+// SAID IN PARTS (30 Nov 2026, Andrew): two forms of a word ("obrigado /
+// obrigada") are said as two utterances with a real gap between, not one
+// with a full stop in the middle - that paused on Android but hardly at all
+// on the Mac. A language says how its text splits (LANG.speechParts;
+// Portuguese: at " / "); without one, a text is said whole. speakChain
+// queues the rest after each one ends; anything that speaks or cancels in
+// the meantime (cancelSpeechIfBusy bumps speechEpoch) drops what's left.
+const SPEECH_PART_GAP = 350;
+function speechParts(text) {
+  const parts = LANG.speechParts ? LANG.speechParts(text).filter(p => p && p.trim()) : [];
+  return (parts.length ? parts : [text]).map(speechText);
+}
+function speakChain(utters, alive) {
+  const epoch = speechEpoch;
+  utters.forEach((u, i) => {
+    const next = utters[i + 1];
+    if (!next) return;
+    let gone = false;
+    u.addEventListener('end', () => {
+      if (gone) return; gone = true;
+      setTimeout(() => { if (epoch === speechEpoch && soundAllowed() && (!alive || alive())) window.speechSynthesis.speak(next); }, SPEECH_PART_GAP);
+    });
+  });
+}
+
 function speakTarget(text) {
   if (!soundAllowed()) return null;
   unlockSpeech();
   cancelSpeechIfBusy();
-  text = speechText(text);
+  const parts = speechParts(text);
+  text = parts[0];
   const utter = new SpeechSynthesisUtterance(text);
   utter.lang = LANG.code;
   utter.rate = LANG.rate || 0.9; // a language can ask for a slower voice (Japanese: 0.85)
@@ -1809,6 +1878,9 @@ function speakTarget(text) {
   const v = LANG.pickVoice(voices);
   const desc = document.getElementById('vocab-tile-speak-desc');
   if (v.voice) utter.voice = v.voice;
+  // The other parts, said after it (the last is returned, so a caller
+  // waiting for the end hears all of them).
+  const rest = parts.slice(1).map(p => { const u = new SpeechSynthesisUtterance(p); u.lang = utter.lang; u.rate = utter.rate; if (utter.voice) u.voice = utter.voice; return u; });
   if (v.voice && v.fallback) {
     if (desc) desc.textContent = APP.voiceNotes.fallback;
   } else if (!v.voice && voices.length > 0 && desc) {
@@ -1820,6 +1892,7 @@ function speakTarget(text) {
   const gen = ++speakGeneration;
   let started = false;
   utter.addEventListener('start', () => { started = true; });
+  speakChain([utter, ...rest], () => gen === speakGeneration);
   window.speechSynthesis.speak(utter);
   setTimeout(() => {
     if (started || gen !== speakGeneration || !soundAllowed()) return;
@@ -1829,10 +1902,11 @@ function speakTarget(text) {
       ss.cancel(); ss.resume();
       const again = new SpeechSynthesisUtterance(text);
       again.lang = utter.lang; again.rate = utter.rate; if (utter.voice) again.voice = utter.voice;
+      speakChain([again, ...rest], () => gen === speakGeneration);
       ss.speak(again);
     } catch (e) { /* speech unavailable */ }
   }, 1500);
-  return utter;
+  return rest.length ? rest[rest.length - 1] : utter;
 }
 
 /* ---------- App settings (on-device only, no sync) ----------------------- */
@@ -1851,14 +1925,15 @@ let appSettings = Object.assign({ theme: 'dark', hintPenalty: false, strictAccen
 //      someone would care, not an internal diff. Curated, not automatic -
 //      routine fixes/tidying don't get their own line, only things
 //      actually worth telling someone about.
-//   2. Bump the app's latestChangelog (APP, in <app>/app.js) to match that entry's date (or
-//      some other value that changes - the only requirement is that it's
-//      different from whatever it was before). This is the ONLY thing that
+//   2. Nothing else: since 30 Nov 2026 the app's latestChangelog (APP, in
+//      <app>/app.js) is a placeholder publish.sh fills in from the
+//      top entry's date (2026-11-30, then 2026-11-30b for a second entry
+//      that day; Japanese adds -L4). This value is the ONLY thing that
 //      triggers the green settings-cog flag (.settings-btn.has-update) -
 //      it deliberately does NOT track the version stamp in the footer,
 //      which bumps on every small edit, far more often than there's
 //      anything worth announcing.
-// That's it - two edits, always together. Anyone whose stored
+// So the entry is the one edit. Anyone whose stored
 // lastSeenChangelog doesn't match this value sees the flag until they open
 // Settings, which clears it (see showSettingsScreen()) - reading the
 // changelog itself is optional, opening Settings is what counts as "noticed".
