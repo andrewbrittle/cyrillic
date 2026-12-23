@@ -55,7 +55,7 @@ const PRIVATE_VOCAB_KEYS = [];
 // (2026-10-02) - a word that's moved from the private file into the taught
 // course would otherwise show twice - and a non-zero count means the file
 // on this device is out of date, so Settings flags "check your file".
-const PRIVATE_VOCAB_INFO = { updated: null, skipped: 0 };
+const PRIVATE_VOCAB_INFO = { updated: null, skipped: 0, name: '' };
 function validatePrivateVocabPack(pack) {
   // Each app names its own file format and what a word must have (APP.privateVocab).
   const pv = APP.privateVocab || { format: 'pt-drill-private-vocab', wordOk: it => typeof it.pt === 'string' };
@@ -78,6 +78,7 @@ function validatePrivateVocabPack(pack) {
     const pack = JSON.parse(raw);
     if (validatePrivateVocabPack(pack)) return;
     PRIVATE_VOCAB_INFO.updated = typeof pack.updated === 'string' ? pack.updated : null;
+    PRIVATE_VOCAB_INFO.name = typeof pack.name === 'string' ? pack.name : '';   // the file's own name, for its card on Lists
     const appWords = new Set();
     Object.keys(VOCAB).forEach(k => VOCAB[k].items.forEach(i => appWords.add(i.jp + '|' + i.en)));
     Object.keys(pack.categories).forEach(key => {
@@ -216,9 +217,14 @@ function getThemePool(themeKey) {
   // live.
   if (theme.tagQuery) {
     const items = [];
+    // Words from an ordinalOrder list (days, months, numbers, dates...) keep
+    // their own order, first and in list order, ahead of the rest in A-Z
+    // (14 Dec 2026, Andrew: the navigation's groups had days and months A-Z) -
+    // when they're at least half the group (see below).
+    const ordinal = [];
     Object.keys(VOCAB).forEach(catKey => {
       buildCategoryItems(catKey).forEach(item => {
-        if (tagQueryMatches(item.tags, theme.tagQuery)) items.push(item);
+        if (tagQueryMatches(item.tags, theme.tagQuery)) (VOCAB[catKey].ordinalOrder ? ordinal : items).push(item);
       });
     });
     // {any:[...]} OR queries get dividerGroup treatment same as `groups`
@@ -231,7 +237,7 @@ function getThemePool(themeKey) {
     // Collection like that one, not just "different").
     const anyQuery = theme.tagQuery && typeof theme.tagQuery === 'object' && !Array.isArray(theme.tagQuery) ? theme.tagQuery.any : null;
     if (anyQuery) {
-      return items
+      return ordinal.concat(items)
         .map((item, idx) => ({
           item, idx,
           groupIndex: anyQuery.findIndex(entry => item.tags && (Array.isArray(entry) ? entry : [entry]).some(tag => item.tags.includes(tag))),
@@ -245,7 +251,11 @@ function getThemePool(themeKey) {
         })
         .map(({ item, groupIndex }) => Object.assign({ dividerGroup: groupIndex }, item));
     }
-    return sortItemsAlphabetically(items);
+    // Only where the ordered words are at least half the group (days and
+    // months, dates, times of day); a stray one among many stays A-Z.
+    if (ordinal.length < items.length) return sortItemsAlphabetically(ordinal.concat(items));
+    // In order first, a divider, then the rest A-Z.
+    return ordinal.map(i => Object.assign({ dividerGroup: 0 }, i)).concat(sortItemsAlphabetically(items).map(i => Object.assign({ dividerGroup: 1 }, i)));
   }
 
   if (theme.noSort) {
@@ -564,7 +574,9 @@ function submitVocabSearch() {
                 // Tagged with level/groupKey the same way getThemePool tags pooled
                 // theme items, so results from several categories get the same
                 // border colours (see LEVEL_BORDER_COLORS).
-        results.push(Object.assign({ level: cat.level || 1, groupKey: catKey }, item));
+        // Each word once, even where it sits in more than one list.
+        if (!results.some(r => r.jp === item.jp && r.en === item.en))
+          results.push(Object.assign({ level: cat.level || 1, groupKey: catKey }, item));
       }
     });
   });
@@ -887,6 +899,8 @@ function syncVocabTileModeToggles(categoryKey) {
   // Flashcards and Study take the place of how you answer: typing, listening
   // and Say it step aside while one is on (the direction still applies).
   const cardMode = vocabTileCardMode[categoryKey];
+  // (Study left word lists 2 Dec 2026 - Play through does that job; its
+  // card id stays here harmlessly in case a page still has one.)
   [['vocab-tile-cards-card', 'cards'], ['vocab-tile-study-card', 'study']].forEach(([id, kind]) => {
     const c = document.getElementById(id);
     if (c) c.classList.toggle('selected', cardMode === kind);
@@ -1134,6 +1148,7 @@ function showTilePeekBubble(tile, item) {
     const extra = [reading ? escapeHtmlText(reading) : '', item.br ? tx('tiles.brazil', { w: escapeHtmlText(item.br) }) : '', item.note ? escapeHtmlText(item.note) : ''].filter(Boolean).join(' · ');
     b.innerHTML = `<div class="peek-jp">${escapeHtmlText(item.jp)}</div>${extra ? `<div class="peek-romaji">${extra}</div>` : ''}<div class="peek-en">${escapeHtmlText(item.en)}</div>`;
   }
+  if (item.keepRomaji) b.classList.add('peek-keep-romaji');   // asked for after an answer: Hide romaji doesn't hide it
   document.body.appendChild(b);
   const r = tile.getBoundingClientRect();
   const bw = b.offsetWidth, bh = b.offsetHeight;
@@ -1180,6 +1195,10 @@ const PEEK_SLIDE_PX = 40;
 function attachTilePeek(tile, item) {
   let timer = null, peeking = false, startX = 0, startY = 0, pointerId = null;
   let bubble = null, armed = false;
+  // Holding mustn't start the phone's own text selection (21 Dec 2026, Andrew:
+  // held on the kana, the bubble flickered as the text got selected).
+  tile.style.webkitUserSelect = 'none'; tile.style.userSelect = 'none'; tile.style.webkitTouchCallout = 'none';
+  tile.addEventListener('contextmenu', e => e.preventDefault());
   const slide = APP.peekSlide ? APP.peekSlide(item) : null;
   const begin = () => {
     timer = null;
@@ -1286,6 +1305,12 @@ function buildVocabTileGrid(categoryKey) {
     // (APP.tileHtml - Japanese: small kana sized right, or romaji).
     tile.innerHTML = APP.tileHtml ? APP.tileHtml(item, categoryKey)
       : `<span class="kana-ref-char" style="font-size:${tileWordFontSize(item.jp)};">${escapeHtmlText(item.jp)}</span><span class="kana-ref-rom">${escapeHtmlText(item.en)}</span>`;
+    // Word lists can show the picture above the word (Settings > Word lists,
+    // 13 Dec 2026, Andrew: kana and picture together, as in the picture drills).
+    if (typeof tilePicturesOn === 'function' && tilePicturesOn() && typeof wordPictureHtml === 'function') {
+      const pic = wordPictureHtml(item.jp, item.en, 'tile-pic');
+      if (pic) { tile.insertAdjacentHTML('afterbegin', pic); tile.classList.add('has-pic'); }
+    }
     const scoreKey = item.jp + '|' + item.en;
     tile.dataset.scoreKey = scoreKey;
     const scoreClass = kanaScoreClass(scoreKey);
@@ -1331,6 +1356,21 @@ function buildVocabTileGrid(categoryKey) {
     else grid.appendChild(tile);
   });
   container.appendChild(grid);
+  fitTileWords(grid);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitTileWords(grid));
+}
+// Keep each word whole on a tile (18 Dec 2026, Andrew: おやすみなさ / い):
+// lines break only between words, and a word too wide for its tile is made
+// smaller until it fits.
+function fitTileWords(root) {
+  root.querySelectorAll('.kana-ref-char').forEach(el => {
+    if (!el.clientWidth) return;   // not on screen
+    let size = parseFloat(getComputedStyle(el).fontSize), guard = 0;
+    while (el.scrollWidth > el.clientWidth + 1 && size > 13 && guard++ < 24) { size -= 1; el.style.fontSize = size + 'px'; }
+    // A long phrase with no spaces (どうぞよろしくおねがいします) still won't
+    // fit: there, and only there, it breaks inside, at a readable size.
+    if (el.scrollWidth > el.clientWidth + 1) { el.style.wordBreak = 'normal'; el.style.overflowWrap = 'anywhere'; el.style.fontSize = '14px'; }
+  });
 }
 
 // Restores a tile's resting border colour after deselection - Colours uses
@@ -1740,7 +1780,11 @@ function drillMissed() {
   const kept = missedItems.filter(q => missedSet.has(q.char + '|' + q.answer));
   const keptKeys = new Set(kept.map(q => q.char + '|' + q.answer));
   const rebuilt = (APP.rebuildMissed ? APP.rebuildMissed(missedSet) : []).filter(q => !keptKeys.has(q.char + '|' + q.answer));
-  const again = [...rebuilt, ...kept];
+  // A type can build its retry afresh instead (type.retry - Japanese
+  // particles: the same sentence again only tests memory of the answer).
+  const retryType = kept.map(q => questionType(q)).find(t => t && t.retry);
+  const fresh = retryType ? (retryType.retry(kept.filter(q => questionType(q) === retryType)) || []) : [];
+  const again = [...rebuilt, ...kept.filter(q => !(retryType && questionType(q) === retryType)), ...fresh];
   if (!again.length) return; // never an empty drill
   // Missed flashcards come back as flashcards (a rebuilt question starts plain).
   const cardMode = (deck.find(q => q.cardMode) || {}).cardMode;
@@ -2234,6 +2278,25 @@ Object.keys(kanaScores).forEach((key) => {
   }
 });
 
+// MERGED WORDS (13 Dec 2026): a word that was in the list twice under two
+// meanings and is now one (APP.scoreMerges: [oldKey, newKey]). The old key's
+// score folds into the new one - the better score and the later lastSeen -
+// and the old key goes. Runs on every load, so a restored backup is folded
+// in too.
+function mergeScoreKeys() {
+  let changed = false;
+  (APP.scoreMerges || []).forEach(([from, to]) => {
+    const a = kanaScores[from];
+    if (!a) return;
+    const b = kanaScores[to];
+    kanaScores[to] = !b ? a : { score: Math.max(a.score || 0, b.score || 0), lastSeen: Math.max(a.lastSeen || 0, b.lastSeen || 0) };
+    delete kanaScores[from];
+    changed = true;
+  });
+  if (changed) try { localStorage.setItem(KANA_SCORE_KEY, JSON.stringify(kanaScores)); } catch (e) { /* storage blocked */ }
+}
+mergeScoreKeys();
+
 function saveKanaScores() {
   try {
     localStorage.setItem(KANA_SCORE_KEY, JSON.stringify(kanaScores));
@@ -2676,7 +2739,10 @@ function recordKanaResult(q, correct, halfCredit, production) {
   // if the hint/speak button was used first - wrong answers always cost the
   // full amount regardless, since that part was never in question.
   const increment = (correct && ((appSettings.hintPenalty && hintUsedThisQuestion) || halfCredit)) ? correctIncrement / 2 : correctIncrement;
-  const cur = kanaScores[key] ? kanaScores[key].score : 0;
+  // q.alsoScore (20 Dec 2026, Japanese particles): more keys moved the same
+  // way - a particle's use as well as the particle.
+  [key].concat(q.alsoScore || []).forEach(k => {
+  const cur = kanaScores[k] ? kanaScores[k].score : 0;
   const next = correct ? Math.min(2, cur + increment) : Math.max(-2, cur - wrongIncrement);
   // Rounding to 1dp used to be safe when 0.1 was the smallest possible step,
   // but the hint-penalty's 0.05 half-step for numbers/time (and now the 0.25
@@ -2688,7 +2754,8 @@ function recordKanaResult(q, correct, halfCredit, production) {
   // against. A genuine answer is the only thing that ever moves it, in
   // either direction - decay itself never writes back to kanaScores, it
   // only computes a derived value on read (see decayedScore/displayScore).
-  kanaScores[key] = { score: Math.round(next * 100) / 100, lastSeen: Date.now() };
+  kanaScores[k] = { score: Math.round(next * 100) / 100, lastSeen: Date.now() };
+  });
   saveKanaScores();
 }
 

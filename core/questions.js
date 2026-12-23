@@ -175,6 +175,7 @@ function renderQuestion() {
 
   document.getElementById('q-feedback').textContent = '';
   document.getElementById('q-feedback').className = 'feedback';
+  { const pic = document.getElementById('q-picture'); if (pic) pic.innerHTML = ''; }
   document.getElementById('next-btn').style.visibility = 'hidden';
   answered = false;
   hintUsedThisQuestion = false;
@@ -192,7 +193,7 @@ function renderQuestion() {
   charDisplay.style.fontFamily = '';
   const container = document.getElementById('q-options');
   container.innerHTML = '';
-  container.classList.remove('long-options');
+  container.classList.remove('long-options', 'pic-options');
   const promptEl = document.getElementById('q-prompt');
 
   // Anything without a registered type is drawn as a word, as before.
@@ -206,6 +207,11 @@ function renderQuestion() {
     if (contextCard && !type.keepsContext) contextCard.style.display = 'none';
   }
   if (type.badgeClass) badge.className = 'type-badge type-' + (typeof type.badgeClass === 'function' ? type.badgeClass(q) : type.badgeClass);
+  // Picture drills say what kind of word the picture is (12 Dec 2026, Andrew:
+  // a man going up steps could be "steps" - "verb" settles it). Gives nothing
+  // away: the choices in Hear it, pick and See it, pick are all one kind.
+  // A language can name the kind more closely (Japanese: な-adjective).
+  if (q.picKind) badge.textContent = tx('page.pictures') + ' · ' + ((APP.picKindLabel && APP.picKindLabel(q, badge.textContent)) || tx('pics.kind.' + q.picKind));
   // Anything an app shows with every question (Japanese: "also written",
   // the romaji button, the counter-quiz reminder) - APP.beforeQuestion.
   if (APP.beforeQuestion) APP.beforeQuestion(q, { charDisplay, container, promptEl, mode });
@@ -243,13 +249,16 @@ function cardBackHtml(q, type) {
 function renderCardQuestion(q, type, ui) {
   const { charDisplay, container, promptEl } = ui;
   q.cardRated = null;
-  if (type.cardFront) type.cardFront(q, ui);
+  // A question may bring its own front (q.frontHtml - Japanese's See it,
+  // say it: the word's picture) and prompt (q.cardPrompt).
+  if (q.frontHtml) { charDisplay.style.fontSize = ''; charDisplay.innerHTML = q.frontHtml; }
+  else if (type.cardFront) type.cardFront(q, ui);
   else {
     const f = cardFrontText(q);
     charDisplay.style.fontSize = promptFontSize(f.text);
     if (f.target) charDisplay.innerHTML = displayWordHtml(f.text); else charDisplay.textContent = f.text;
   }
-  promptEl.textContent = q.cardMode === 'study' ? '' : tx('cards.prompt');
+  promptEl.textContent = q.cardMode === 'study' ? '' : (q.cardPrompt != null ? q.cardPrompt : tx('cards.prompt'));
   const speakBtn = document.getElementById('speak-btn');
   const showBack = () => {
     revealQuestion(q);
@@ -265,7 +274,7 @@ function renderCardQuestion(q, type, ui) {
   // Hidden until revealed unless the front is the word itself, read forward:
   // hearing a kanji's reading, or the target word for an English front,
   // would give the answer away.
-  const frontIsWord = !type.cardFront && (type === QUESTION_TYPES.word || q.disp === 'word') && !vocabReversed;
+  const frontIsWord = !q.frontHtml && !type.cardFront && (type === QUESTION_TYPES.word || q.disp === 'word') && !vocabReversed;
   if (speakBtn && !frontIsWord) speakBtn.style.display = 'none';
   container.innerHTML = `<button type="button" class="start-btn say-reveal-btn" id="say-reveal-btn">${tx('say.showAnswer')}<span class="kbd-hint">${tx('drill.keySpace')}</span></button>`;
   document.getElementById('say-reveal-btn').onclick = () => {
@@ -338,6 +347,9 @@ function renderWordQuestion(q, ui) {
 }
 
 function finishAnswer() {
+  // The word's picture once answered, if the app has one (APP.answerPicture
+  // - Japanese's word pictures, 3 Dec 2026) and the page a place for it.
+  { const pic = document.getElementById('q-picture'); if (pic && APP.answerPicture) pic.innerHTML = APP.answerPicture(deck[current]) || ''; }
   document.getElementById('stat-correct').textContent = score;
   document.getElementById('stat-wrong').textContent = wrong;
   const nextBtn = document.getElementById('next-btn');
@@ -425,7 +437,13 @@ function chooseTypedAnswer(rawInput, q) {
   if (submitBtn) submitBtn.disabled = true;
   // match: { kind, accentSlip, noArticle, form } or null; wrongArticle: the
   // form with the right article, when only the article was wrong.
-  const { match, wrongArticle } = LANG.compareTyped(acceptedForms(q), rawInput);
+  let { match, wrongArticle } = LANG.compareTyped(acceptedForms(q), rawInput);
+  // An accent "slip" that spells another word or form isn't a slip (23 Dec
+  // 2026, the review: falamos for falámos is "we speak" for "we spoke"; avó
+  // for avô a grandmother). APP.realForms: every word and form the app knows,
+  // normalised - a language with no accents leaves it out.
+  let otherWord = '';
+  if (match && match.accentSlip && APP.realForms && APP.realForms().has(LANG.normalise(rawInput))) { otherWord = LANG.normalise(rawInput); match = null; }
   const strict = !!appSettings.strictAccents;
   const isCorrect = !!match && !(match.accentSlip && strict);
   if (input) input.classList.add(isCorrect ? 'correct' : 'wrong');
@@ -438,6 +456,7 @@ function chooseTypedAnswer(rawInput, q) {
   if (match && match.kind === 'brazil') notes.push(tx('typed.brazilianForm', { w: escapeHtmlText(q.expect || q.char) }));
   if (match && match.noArticle && !match.accentSlip) notes.push(tx('typed.rememberArticle', { w: escapeHtmlText(match.form) }));
   if (wrongArticle) notes.push(tx('typed.checkArticle', { w: escapeHtmlText(wrongArticle) }));
+  if (otherWord) notes.push(tx('typed.otherWord', { w: escapeHtmlText(otherWord) }));
   const noteHtml = notes.map(n => `<div class="feedback-standard-note">${n}</div>`).join('');
 
   recordKanaResult(q, isCorrect, !!(match && match.accentSlip), true);
@@ -479,7 +498,15 @@ function showResults() {
     // missed entries are "char|answer" composites (see choose()) - display
     // only the char portion, same visual as before.
     const missedChars = missed.map(k => k.split('|')[0]);
-    missedEl.innerHTML = '<div class="missed-chars">' + missedChars.map(displayWordHtml).join(' · ') + '</div>';
+    // 18 Dec 2026: each missed word as a small card, word over meaning, tap
+    // to hear it (was one long line of large letters, broken mid-word).
+    const byChar = {};
+    missedItems.forEach(q => { if (q && q.char !== undefined && !byChar[q.char]) byChar[q.char] = q; });
+    missedEl.innerHTML = '<div class="missed-list">' + missedChars.map((c, i) => {
+      const q = byChar[c], m = q && (q.answerEn || q.en);
+      return `<button type="button" class="missed-chip" data-i="${i}"><span class="missed-chip-w">${displayWordHtml(c)}</span>${m && m !== c ? `<span class="missed-chip-m">${escapeHtmlText(m)}</span>` : ''}</button>`;
+    }).join('') + '</div>';
+    missedEl.querySelectorAll('.missed-chip').forEach(b => { b.onclick = () => { const c = missedChars[+b.dataset.i], q = byChar[c]; speakTarget(q ? getSpeechText(q) : c); }; });
     // 2026-11-08 (Andrew): one results screen for every app - Japanese's
     // "Drill missed only", with the missed items separated by dots.
     missedBtn.textContent = tx('results.drillMissed');
@@ -519,6 +546,14 @@ function setMatchLevel(level) {
   document.getElementById('match-vocab-view').style.display = (SECTION_KEYS.includes(level) || (ML && ML.lists.includes(level))) ? 'flex' : 'none';
   document.getElementById('match-theme-view').style.display = level === 'theme' ? 'flex' : 'none';
   document.getElementById('match-random-view').style.display = level === 'random' ? 'flex' : 'none';
+  // An app's own views beside the lists (APP.matchViews - Japanese's
+  // Pictures pill): its view and pill shown when it's the level.
+  const views = APP.matchViews || {};
+  Object.entries(views).forEach(([k, v]) => {
+    const el = document.getElementById(v.view); if (el) el.style.display = level === k ? 'flex' : 'none';
+    const pill = document.getElementById(v.pill); if (pill) pill.classList.toggle('active', level === k);
+  });
+  if (views[level]) { if (views[level].onShow) views[level].onShow(); return; }
   if (level === 'theme') refreshThemeCategorySwatches();
   if (level === 'theme') return;
   if (level === 'random') { refreshRandomView(); return; }
