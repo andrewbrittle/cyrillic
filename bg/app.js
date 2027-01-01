@@ -13,6 +13,7 @@ window.APP = {
     tips: { root: true, pill: 'nav-tips' },
     // Settings' own pages (30 Nov 2026).
     'settings-files': { home: 'settings' },
+    'settings-voices': { home: 'settings', onShow: () => voicesFill() },
     'settings-more': { home: 'settings' },
   },
   onStart: [() => bgImportOldScores(), () => showScreen('script')],

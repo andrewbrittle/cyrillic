@@ -31,11 +31,8 @@ function compareTyped(accepted, given) {
   return { match: null, wrongArticle: null };
 }
 
-function pickVoice(voices) {
-  const norm = v => (v.lang || '').toLowerCase().replace('_', '-');
-  const best = voices.find(v => norm(v) === 'bg-bg') || voices.find(v => norm(v).startsWith('bg'));
-  return { voice: best || null, fallback: false };
-}
+// For core/voices.js.
+const VOICES = { want: /^bg/i, prefer: /Daria|Google/, sample: 'Това е българският глас.' };
 
 export default {
   id: 'bg',
@@ -43,5 +40,5 @@ export default {
   reading,          // СОФИЯ -> Sofia: a word's second face, worked out by rule
   normalise,
   compareTyped,
-  pickVoice,
+  voices: VOICES,
 };
