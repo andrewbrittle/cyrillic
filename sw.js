@@ -13,7 +13,7 @@
 // on activate this deletes every OTHER cache with its own prefix, and apps
 // published under the same github.io address share one cache store - a
 // shared prefix would let this app wipe the Japanese apps' offline copies.
-const CACHE_VERSION = 'bg-core-v261229-001';
+const CACHE_VERSION = 'bg-core-v270101-002';
 
 const PRECACHE_URLS = [
   './',
@@ -23,6 +23,7 @@ const PRECACHE_URLS = [
   './bg/starter.js',
   './bg/text-en.js',
   './bg/vocab.js',
+  './core/core.css',
   './core/core.js',
   './core/picker.js',
   './core/questions.js',
