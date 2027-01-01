@@ -25,7 +25,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Кирилица">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="core/core.css?v=270101.002">
+<link rel="stylesheet" href="core/core.css?v=270101.003">
 <style>
   /* Only Cyrillic's own styles are here. Everything it shares with Japanese
      or Portuguese is in core/core.css, loaded just above, so a rule here wins
@@ -251,7 +251,6 @@
     <div class="settings-title" data-t="page.settings"></div>
     <div class="settings-sub" data-t="page.all-data-and-settings-are-stored"></div>
 
-    <!-- No "How this app works" / "What's new" pages for the Bulgarian app yet. -->
 
     <!-- Install card (2026-10-14): only shown when the
          app is open as a web page rather than installed - see refreshInstallCard(). -->
@@ -272,6 +271,7 @@
       <div class="toggle" id="theme-toggle"></div>
     </div>
 
+
     <div class="group-card settings-link" onclick="showScreen('settings-files')">
       <div class="group-info">
         <div class="group-name" data-t="page.settings-files"></div>
@@ -289,7 +289,7 @@
 
     <div style="text-align:center; font-size:12px; color:var(--accent); margin-top:0.75rem;" data-t-html="page.any-problems"></div>
     <div style="text-align:center; font-size:11px; color:var(--text-dim); margin-top:0.5rem;" data-t="page.copyright"></div>
-    <div style="text-align:center; font-size:12px; font-weight:600; color:var(--text-dim); margin-top:0.75rem;">v270101.002</div>
+    <div style="text-align:center; font-size:12px; font-weight:600; color:var(--text-dim); margin-top:0.75rem;">v270101.003</div>
   </div>
 
   <div class="screen" id="screen-settings-files">
@@ -330,6 +330,7 @@
       <div class="toggle" id="hint-penalty-toggle"></div>
     </div>
 
+
     <div class="group-card" id="decay-colours-toggle-card" onclick="toggleDecayAffectsColours()" style="cursor:pointer;">
       <div class="group-info">
         <div class="group-name" data-t="page.fade-confidence-colours-over-time"></div>
@@ -359,16 +360,16 @@
     <div class="group-card" id="vocab-tile-speak-card" onclick="toggleTileTapToSpeak()" style="cursor:pointer; display:none;">
       <div class="group-info">
         <div class="group-name" data-t="page.tap-a-card-to-hear-it"></div>
-        <div class="group-count" id="vocab-tile-speak-desc" data-t="page.reads-the-portuguese-out-loud-when"></div>
+        <div class="group-count" id="vocab-tile-speak-desc" data-t="page.reads-it-out-loud-when"></div>
       </div>
       <div class="toggle"></div>
     </div>
-    <div class="settings-sub" id="vocab-tile-selection-sub" data-t="page.tap-a-word-to-select-it"></div>
+    <div class="settings-sub" id="vocab-tile-selection-sub" data-t="tiles.tapToSelect"></div>
 
     <div class="tile-select-actions-row">
       <div class="group-card" id="vocab-tile-select-all-card" onclick="toggleSelectAllVocabTiles()" style="cursor:pointer;">
         <div class="group-info">
-          <div class="group-name" id="vocab-tile-select-all-label" data-t="page.select-all"></div>
+          <div class="group-name" id="vocab-tile-select-all-label" data-t="tiles.selectAll"></div>
         </div>
         <div style="font-size:20px; color:var(--text-muted);">→</div>
       </div>
@@ -397,7 +398,7 @@
     <div class="group-card" id="vocab-tile-type-answer-card" onclick="toggleVocabTileTypeAnswerMode()" style="cursor:pointer;">
       <div class="group-info">
         <div class="group-name" data-t="page.type-the-answer-instead-of-choosing"></div>
-        <div class="group-count" data-t="page.type-the-portuguese-yourself-instead-of"></div>
+        <div class="group-count" data-t="page.type-it-yourself-instead-of"></div>
       </div>
       <div class="toggle"></div>
     </div>
@@ -416,6 +417,7 @@
       </div>
       <div class="toggle"></div>
     </div>
+
 
     <button class="start-btn" id="vocab-tile-drill-btn" onclick="drillVocabTileSelection()" disabled style="margin-top:0.5rem;" data-t="page.drill-with-this-selection"></button>
     <button class="btn-secondary" onclick="navBack()" data-t="page.back"></button>
@@ -457,7 +459,7 @@
       <div class="context-card-label" data-t="page.context-seen-in"></div>
       <div id="q-context-card-body"></div>
     </div>
-    <button class="next-btn" id="next-btn" onclick="nextQuestion()" data-t="page.next"></button>
+    <button class="next-btn" id="next-btn" onclick="nextQuestion()" data-t="drill.next"></button>
   </div>
 
   <!-- Results screen -->
@@ -469,7 +471,7 @@
       <div id="res-missed"></div>
       <div class="results-btns">
         <button class="btn-primary" onclick="drillAgain()" data-t="page.drill-again"></button>
-        <button class="btn-secondary" id="res-missed-btn" onclick="drillMissed()" style="display:none" data-t="page.drill-missed-only"></button>
+        <button class="btn-secondary" id="res-missed-btn" onclick="drillMissed()" style="display:none" data-t="results.drillMissed"></button>
         <button class="btn-secondary" onclick="goBackToSettings()" data-t="page.change-groups"></button>
       </div>
     </div>
@@ -482,16 +484,16 @@
     <!-- Groups (cross-topic collections, by tag), the random page, and the
          topic sections (every category in vocab.js). -->
     <div class="level-filter-row" id="vocab-level-filter-row">
-      <button class="level-pill active" id="level-pill-theme" onclick="setMatchLevel('theme')" data-t="page.groups"></button>
-      <button class="level-pill level-pill-icon" id="level-pill-random" onclick="setMatchLevel('random')" data-t-attr="title:page.random-drills,aria-label:page.random-drills" ><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"></rect><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="15.5" cy="15.5" r="1.5" fill="currentColor" stroke="none"></circle></svg></button>
+      <button class="level-pill active" id="level-pill-theme" onclick="setMatchLevel('theme')" data-t="nav.groups"></button>
+      <button class="level-pill level-pill-icon" id="level-pill-random" onclick="setMatchLevel('random')" data-t-attr="title:page.random-drills,aria-label:page.random-drills"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"></rect><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="15.5" cy="15.5" r="1.5" fill="currentColor" stroke="none"></circle></svg></button>
       <!-- Topic pills (Basics / Travel / Life) are added here from vocab.js's
            PT_DRILL_SECTIONS - see renderSectionPills. -->
     </div>
 
     <div class="level-filter-row andrew-row" id="vocab-andrew-filter-row">
       <div class="vocab-search-pill">
-        <input type="text" id="vocab-search-input" class="vocab-search-input" data-t-attr="placeholder:page.search-portuguese-or-english" onkeydown="handleVocabSearchKeydown(event)" oninput="syncVocabSearchClear()">
-        <button type="button" class="vocab-search-clear" id="vocab-search-clear" onclick="clearVocabSearch()" data-t-attr="title:page.clear,aria-label:page.clear-search" style="display:none;">
+        <input type="text" id="vocab-search-input" class="vocab-search-input" data-t-attr="placeholder:page.search-words" onkeydown="handleVocabSearchKeydown(event)" oninput="syncVocabSearchClear()">
+        <button type="button" class="vocab-search-clear" id="vocab-search-clear" onclick="clearVocabSearch()" data-t-attr="title:sb.clear,aria-label:page.clear-search" style="display:none;">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>
         </button>
       </div>
@@ -551,7 +553,7 @@
       <div class="group-card" id="type-answer-toggle-card" onclick="toggleTypeAnswerMode()" style="cursor:pointer;">
         <div class="group-info">
           <div class="group-name" data-t="page.type-the-answer-instead-of-choosing"></div>
-          <div class="group-count" data-t="page.type-the-portuguese-yourself-instead-of"></div>
+          <div class="group-count" data-t="page.type-it-yourself-instead-of"></div>
         </div>
         <div class="toggle" id="type-answer-toggle"></div>
       </div>
@@ -596,21 +598,21 @@
 <!-- The course vocabulary (2026-10-08) - must load before the app script below. -->
 <!-- The word lists, then the language module (as window.LANG), then the
      core and this app's files in order (see the Portuguese page's notes). -->
-<script src="bg/vocab.js?v=270101.002"></script>
+<script src="bg/vocab.js?v=270101.003"></script>
 <script type="module">
-import bg from './lang/bg.js?v=270101.002';
+import bg from './lang/bg.js?v=270101.003';
 window.LANG = bg;
 </script>
-<script defer src="ui/en.js?v=270101.002"></script>
-<script defer src="bg/text-en.js?v=270101.002"></script>
-<script defer src="core/text.js?v=270101.002"></script>
-<script defer src="bg/app.js?v=270101.002"></script>
-<script defer src="bg/starter.js?v=270101.002"></script>
-<script defer src="core/core.js?v=270101.002"></script>
-<script defer src="core/picker.js?v=270101.002"></script>
-<script defer src="core/starter.js?v=270101.002"></script>
-<script defer src="core/questions.js?v=270101.002"></script>
-<script defer src="core/script.js?v=270101.002"></script>
-<script defer src="core/start.js?v=270101.002"></script>
+<script defer src="ui/en.js?v=270101.003"></script>
+<script defer src="bg/text-en.js?v=270101.003"></script>
+<script defer src="core/text.js?v=270101.003"></script>
+<script defer src="bg/app.js?v=270101.003"></script>
+<script defer src="bg/starter.js?v=270101.003"></script>
+<script defer src="core/core.js?v=270101.003"></script>
+<script defer src="core/picker.js?v=270101.003"></script>
+<script defer src="core/starter.js?v=270101.003"></script>
+<script defer src="core/questions.js?v=270101.003"></script>
+<script defer src="core/script.js?v=270101.003"></script>
+<script defer src="core/start.js?v=270101.003"></script>
 </body>
 </html>
